@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WCHS Timesheet (Auto-Calculating)</title>
+<style>
+  :root{
+    --brand:#1a3d6d;
+    --ink:#222;
+    --muted:#6b7280;
+    --line:#e5e7eb;
+    --accent:#eef2ff;
+  }
+  *{box-sizing:border-box}
+  body{
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";
+    color:var(--ink);
+    margin:0;
+    background:#fff;
+  }
+  header{
+    padding:20px 16px 8px;
+    border-bottom:1px solid var(--line);
+    background:#fff;
+    position:sticky; top:0; z-index:5;
+  }
+  h1{font-size:20px; margin:0 0 4px; color:var(--brand)}
+  h2{font-size:16px; margin:0; color:var(--muted); font-weight:500}
+  .container{max-width:1000px; margin:0 auto; padding:16px}
+  .grid{display:grid; gap:12px; grid-template-columns:repeat(6, 1fr)}
+  .grid .field{grid-column:span 2}
+  .field label{display:block; font-size:12px; color:var(--muted); margin-bottom:4px}
+  .field input, .field select, .field textarea{
+    width:100%;
+    padding:10px 12px;
+    border:1px solid var(--line);
+    border-radius:8px;
+    font-size:14px;
+  }
+  .tips{font-size:12px; color:var(--muted); margin-top:6px}
+  table{
+    width:100%; border-collapse:collapse; margin-top:14px; background:#fff; border:1px solid var(--line);
+  }
+  thead th{
+    font-size:12px; text-align:center; background:var(--accent);
+    border-bottom:1px solid var(--line); padding:8px 6px;
+    position:sticky; top:67px; z-index:4;
+  }
+  tbody td{border-top:1px solid var(--line); padding:6px}
+  tbody td.day{font-weight:600; text-align:center; width:44px}
+  input[type="time"], input[type="text"]{
+    width:100%; padding:8px; border:1px solid var(--line); border-radius:6px; font-size:14px;
+  }
+  input[readonly]{
+    background:#fafafa;
+  }
+  .totals{
+    display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-top:12px;
+    font-weight:700;
+  }
+  .actions{
+    display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;
+  }
+  button{
+    border:1px solid var(--brand); color:#fff; background:var(--brand);
+    padding:10px 14px; border-radius:8px; font-weight:600; cursor:pointer; font-size:14px;
+  }
+  button.secondary{background:#fff; color:var(--brand)}
+  .signatures{
+    display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:18px;
+  }
+  .sig-box{
+    border:1px dashed var(--muted); border-radius:8px; padding:10px;
+  }
+  .sig-box h3{margin:0 0 8px; font-size:14px}
+  canvas{width:100%; height:180px; border:1px solid var(--line); border-radius:6px; background:#fff}
+  .footnote{font-size:12px; color:var(--muted); margin-top:8px}
+  .print-note{font-size:12px; color:var(--muted)}
+  @media (max-width:720px){
+    .grid{grid-template-columns:1fr 1fr}
+    .grid .field{grid-column:span 1}
+    thead th{top:112px}
+  }
+  @media print{
+    header{position:static; box-shadow:none}
+    .actions{display:none !important}
+    .tips{display:none}
+    .sig-box canvas{height:120px}
+    body{background:#fff}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>WrightChoice Healthcare Services – Client Service Record</h1>
+  <h2>Personal Support Services (Auto‑Calculating Web Form)</h2>
+</header>
+
+<div class="container">
+  <section class="grid">
+    <div class="field"><label>Client Name</label><input id="clientName" placeholder="e.g., Jane Doe"></div>
+    <div class="field"><label>Service Month</label><input id="serviceMonth" placeholder="e.g., October 2025"></div>
+    <div class="field"><label>Medicaid ID</label><input id="medicaidId" placeholder=""></div>
+    <div class="field"><label>WCHS Care Team Member</label><input id="careTeam" placeholder=""></div>
+    <div class="field"><label>Time Format</label>
+      <select id="timeFormat">
+        <option value="12">12‑hour (AM/PM)</option>
+        <option value="24">24‑hour</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Totals Display</label>
+      <select id="totalsDisplay">
+        <option value="decimal">Decimal hours (e.g., 6.50)</option>
+        <option value="hhmm">HH:MM (e.g., 6:30)</option>
+      </select>
+    </div>
+  </section>
+  <div class="tips">Tip: On iPhone/iPad you’ll see a native time picker. Times across midnight are handled automatically.</div>
+
+  <table id="timesheet">
+    <thead>
+      <tr>
+        <th>Day</th>
+        <th>Arrival</th>
+        <th>Other Arrival</th>
+        <th>Departure</th>
+        <th>Other Departure</th>
+        <th>Total Hours</th>
+        <th>Client Initials</th>
+        <th>PCA Initials</th>
+        <th>Notes</th>
+      </tr>
+    </thead>
+    <tbody>
+      <!-- Rows inserted by JS -->
+    </tbody>
+  </table>
+
+  <div class="totals">
+    <span>Overall Total:</span>
+    <span id="overall">0.00</span>
+  </div>
+
+  <div class="actions">
+    <button id="clearBtn" class="secondary">Clear</button>
+    <button id="saveBtn" class="secondary">Save to this device</button>
+    <button id="printBtn">Print / Save as PDF</button>
+    <button id="exportBtn" class="secondary">Export JSON</button>
+    <input type="file" id="importFile" accept="application/json" style="display:none">
+    <button id="importBtn" class="secondary">Import JSON</button>
+  </div>
+
+  <section class="signatures">
+    <div class="sig-box">
+      <h3>Client Signature</h3>
+      <canvas id="sigClient"></canvas>
+      <div class="actions" style="margin-top:8px">
+        <button class="secondary" data-clear="sigClient">Clear</button>
+        <label class="print-note">Sign using finger or stylus</label>
+      </div>
+      <div class="grid" style="margin-top:8px">
+        <div class="field"><label>Date</label><input id="sigClientDate" type="date"></div>
+      </div>
+    </div>
+    <div class="sig-box">
+      <h3>PCA Signature</h3>
+      <canvas id="sigPca"></canvas>
+      <div class="actions" style="margin-top:8px">
+        <button class="secondary" data-clear="sigPca">Clear</button>
+        <label class="print-note">Sign using finger or stylus</label>
+      </div>
+      <div class="grid" style="margin-top:8px">
+        <div class="field"><label>Date</label><input id="sigPcaDate" type="date"></div>
+      </div>
+    </div>
+  </section>
+
+  <p class="footnote">
+    Note: All Client Service Records must be initialed daily by the Client or Representative and PCA to verify services rendered.
+  </p>
+</div>
+
+<script>
+(function(){
+  const DAYS = 15;
+  const tbody = document.querySelector("#timesheet tbody");
+  const overallEl = document.getElementById("overall");
+  const totalsDisplay = document.getElementById("totalsDisplay");
+  const timeFormatSel = document.getElementById("timeFormat");
+
+  function createRow(day){
+    const tr = document.createElement("tr");
+    tr.dataset.day = day;
+    tr.innerHTML = `
+      <td class="day">${day}</td>
+      <td><input type="time" inputmode="numeric" step="60" data-k="arr"></td>
+      <td><input type="time" inputmode="numeric" step="60" data-k="arr2"></td>
+      <td><input type="time" inputmode="numeric" step="60" data-k="dep"></td>
+      <td><input type="time" inputmode="numeric" step="60" data-k="dep2"></td>
+      <td><input type="text" data-k="total" readonly></td>
+      <td><input type="text" maxlength="4" data-k="cliInit" placeholder=""></td>
+      <td><input type="text" maxlength="4" data-k="pcaInit" placeholder=""></td>
+      <td><input type="text" data-k="note" placeholder=""></td>
+    `;
+    return tr;
+  }
+  for(let d=1; d<=DAYS; d++){ tbody.appendChild(createRow(d)); }
+
+  function parseTimeToMinutes(val){
+    if(!val) return null;
+    // val is "HH:MM"
+    const [h,m] = val.split(":").map(Number);
+    return h*60 + m;
+  }
+
+  function intervalMinutes(start, end){
+    if(start==null || end==null) return 0;
+    // handle overnight via modulo 1440
+    let diff = (end - start) % 1440;
+    if(diff < 0) diff += 1440;
+    return diff;
+  }
+
+  function fmtDecimalHours(mins){
+    return (mins / 60).toFixed(2);
+  }
+  function fmtHHMM(mins){
+    const h = Math.floor(mins/60);
+    const m = Math.round(mins%60);
+    return `${h}:${m.toString().padStart(2,'0')}`;
+  }
+
+  function renderTotals(){
+    let overallMins = 0;
+    tbody.querySelectorAll("tr").forEach(tr => {
+      const arr  = parseTimeToMinutes(tr.querySelector('[data-k="arr"]').value);
+      const dep  = parseTimeToMinutes(tr.querySelector('[data-k="dep"]').value);
+      const arr2 = parseTimeToMinutes(tr.querySelector('[data-k="arr2"]').value);
+      const dep2 = parseTimeToMinutes(tr.querySelector('[data-k="dep2"]').value);
+
+      const mins = intervalMinutes(arr,dep) + intervalMinutes(arr2,dep2);
+      overallMins += mins;
+
+      const out = (totalsDisplay.value === "decimal") ? fmtDecimalHours(mins) : fmtHHMM(mins);
+      tr.querySelector('[data-k="total"]').value = mins ? out : "";
+    });
+    overallEl.textContent = (totalsDisplay.value === "decimal") ? fmtDecimalHours(overallMins) : fmtHHMM(overallMins);
+  }
+
+  tbody.addEventListener("input", (e)=>{
+    if(e.target.matches('input[type="time"], select')) renderTotals();
+  });
+  totalsDisplay.addEventListener("change", renderTotals);
+
+  // basic preferences for 12/24-hour note (UI only)
+  timeFormatSel.addEventListener("change", ()=>{
+    // iOS time picker respects locale; we keep a hint only.
+    alert("Time entry uses your device time picker. 12/24-hour is determined by device settings. This switch only changes totals format.");
+  });
+
+  // local save/load
+  const fieldsTop = ["clientName","serviceMonth","medicaidId","careTeam","sigClientDate","sigPcaDate"];
+  function saveLocal(){
+    const data = { rows:[], top:{} };
+    fieldsTop.forEach(id => data.top[id] = document.getElementById(id)?.value || "");
+    data.top.totalsDisplay = totalsDisplay.value;
+    for(const tr of tbody.querySelectorAll("tr")){
+      const row = {};
+      tr.querySelectorAll("input").forEach(inp => {
+        row[inp.dataset.k || inp.type] = inp.value;
+      });
+      row.day = tr.dataset.day;
+      data.rows.push(row);
+    }
+    // signatures as data URLs
+    data.sigClient = document.getElementById("sigClient").toDataURL("image/png");
+    data.sigPca    = document.getElementById("sigPca").toDataURL("image/png");
+    localStorage.setItem("wchsts", JSON.stringify(data));
+  }
+  function loadLocal(){
+    const raw = localStorage.getItem("wchsts");
+    if(!raw) return;
+    try{
+      const data = JSON.parse(raw);
+      fieldsTop.forEach(id => { if(data.top?.[id]!==undefined) document.getElementById(id).value = data.top[id]; });
+      if(data.top?.totalsDisplay) { totalsDisplay.value = data.top.totalsDisplay; }
+      // rows
+      (data.rows||[]).forEach((row,i)=>{
+        const tr = tbody.querySelectorAll("tr")[i];
+        if(!tr) return;
+        tr.querySelectorAll("input").forEach(inp=>{
+          const k = inp.dataset.k || inp.type;
+          if(row[k]!==undefined) inp.value = row[k];
+        });
+      });
+      // signatures
+      if(data.sigClient) loadImageToCanvas("sigClient", data.sigClient);
+      if(data.sigPca)    loadImageToCanvas("sigPca", data.sigPca);
+      renderTotals();
+    }catch(e){ console.warn(e); }
+  }
+
+  document.getElementById("saveBtn").addEventListener("click", ()=>{
+    saveLocal();
+    alert("Saved to this device.");
+  });
+  document.getElementById("clearBtn").addEventListener("click", ()=>{
+    if(confirm("Clear all entries?")){
+      localStorage.removeItem("wchsts");
+      location.reload();
+    }
+  });
+  document.getElementById("printBtn").addEventListener("click", ()=>{
+    window.print();
+  });
+
+  // export/import JSON
+  document.getElementById("exportBtn").addEventListener("click", ()=>{
+    saveLocal();
+    const blob = new Blob([localStorage.getItem("wchsts")||"{}"], {type:"application/json"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "WCHS-Timesheet.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  const importFile = document.getElementById("importFile");
+  document.getElementById("importBtn").addEventListener("click", ()=> importFile.click());
+  importFile.addEventListener("change", async ()=>{
+    const file = importFile.files[0];
+    if(!file) return;
+    const text = await file.text();
+    localStorage.setItem("wchsts", text);
+    loadLocal();
+    alert("Imported.");
+  });
+
+  // Simple signature pads
+  function sigPad(canvasId){
+    const c = document.getElementById(canvasId);
+    const ctx = c.getContext("2d");
+    let drawing = false, last = null;
+
+    function resize(){
+      const ratio = Math.max(window.devicePixelRatio || 1, 1);
+      const w = c.clientWidth, h = c.clientHeight;
+      c.width = Math.floor(w * ratio);
+      c.height = Math.floor(h * ratio);
+      ctx.scale(ratio, ratio);
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "#111";
+    }
+    resize(); window.addEventListener("resize", resize);
+
+    function pos(e){
+      const r = c.getBoundingClientRect();
+      const x = (e.touches? e.touches[0].clientX : e.clientX) - r.left;
+      const y = (e.touches? e.touches[0].clientY : e.clientY) - r.top;
+      return {x,y};
+    }
+    function start(e){ drawing = true; last = pos(e); e.preventDefault(); }
+    function end(){ drawing = false; last = null; }
+    function move(e){
+      if(!drawing) return;
+      const p = pos(e);
+      ctx.beginPath();
+      ctx.moveTo(last.x, last.y);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+      last = p;
+      e.preventDefault();
+    }
+    c.addEventListener("mousedown", start);
+    c.addEventListener("mousemove", move);
+    c.addEventListener("mouseup", end);
+    c.addEventListener("mouseleave", end);
+    c.addEventListener("touchstart", start, {passive:false});
+    c.addEventListener("touchmove", move, {passive:false});
+    c.addEventListener("touchend", end);
+  }
+  function loadImageToCanvas(canvasId, dataUrl){
+    const c = document.getElementById(canvasId);
+    const ctx = c.getContext("2d");
+    const img = new Image();
+    img.onload = ()=>{
+      ctx.clearRect(0,0,c.width,c.height);
+      const ratio = Math.min(c.width / img.width, c.height / img.height);
+      const w = img.width * ratio, h = img.height * ratio;
+      ctx.drawImage(img, 0, 0, w, h);
+    };
+    img.src = dataUrl;
+  }
+  sigPad("sigClient"); sigPad("sigPca");
+  document.querySelectorAll('[data-clear]').forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      const id = btn.getAttribute("data-clear");
+      const c = document.getElementById(id);
+      c.getContext("2d").clearRect(0,0,c.width,c.height);
+    });
+  });
+
+  loadLocal();
+  renderTotals();
+})();
+</script>
+</body>
+</html>
